@@ -89,8 +89,8 @@ func TestNetworkCardOrderAndTint(t *testing.T) {
 		t.Fatalf("offline row tint %q, unknown row tint %q", card.Rows[0].Tint, card.Rows[1].Tint)
 	}
 	body := do(h, "GET", "/admin", nil, c).Body.String()
-	if !strings.Contains(body, `class="stat-num text-err-fg" id="tile-network">1/3 `) {
-		t.Fatal("network tile is not red with the online count when a device is offline")
+	if !strings.Contains(body, `class="kpi-num text-err-fg" id="tile-network">1 Offline`) || !strings.Contains(body, "1 dari 3 online") {
+		t.Fatal("network tile is not red with the offline count and the online count when a device is offline")
 	}
 }
 

@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"math"
 	"time"
 
 	"github.com/frand-kod/gobill/internal/db"
@@ -156,10 +157,32 @@ func Names2(names []string) (string, string) {
 	return names[0], names[len(names)-1]
 }
 
-// UseWin is one window of the customer's daily usage chart: its total and its bars.
+// UseSeries is the 30-day line chart as JSON (data-series). Down and Up are octets; the *Text lists are
+// the same totals as the 7-day bar tooltips, so the chart shows them without a second formatter.
+type UseSeries struct {
+	Labels   []string `json:"labels"`
+	Down     []int64  `json:"down"`
+	Up       []int64  `json:"up"`
+	DownText []string `json:"downText"`
+	UpText   []string `json:"upText"`
+}
+
+// UseStat is a daily average and its change against the window before it. HasPct is false when that
+// window had no usage, so there is no change to show.
+type UseStat struct {
+	Value  string // "1.20 GB"
+	Pct    int    // the change in whole percent, never negative
+	Up     bool   // the change is an increase
+	HasPct bool
+}
+
+// UseWin is one window of the customer's daily usage chart: its total, its chart data and two averages.
 type UseWin struct {
-	Total string
-	Bars  []DayBar
+	Total  string
+	Bars   []DayBar // the 7-day stacked bars
+	Series string   // the 30-day line chart, JSON
+	Avg    UseStat  // daily average, download and upload together
+	UpAvg  UseStat  // daily upload average
 }
 
 // UseLast is the newest session in one line: start, duration and the sum of both directions.
@@ -173,13 +196,36 @@ type RadiusUsage struct {
 	Rows        []SessRow // the last 10 sessions, under Session history
 }
 
-// useWindow sums one window of the daily chart and lays out its bars.
-func useWindow(days []DayUse) UseWin {
-	var n int64
-	for _, d := range days {
-		n += d.Down + d.Up
+// useWindow sums one window of the daily chart, lays out its bars and series, and compares its averages
+// with the window before (prev, the same length).
+func useWindow(days, prev []DayUse) UseWin {
+	var all, up, prevAll, prevUp int64
+	ser := UseSeries{Labels: make([]string, len(days)), Down: make([]int64, len(days)), Up: make([]int64, len(days)),
+		DownText: make([]string, len(days)), UpText: make([]string, len(days))}
+	for i, d := range days {
+		all += d.Down + d.Up
+		up += d.Up
+		ser.Labels[i], ser.Down[i], ser.Up[i] = d.Label, d.Down, d.Up
+		ser.DownText[i], ser.UpText[i] = view.HumanBytes(d.Down), view.HumanBytes(d.Up)
 	}
-	return UseWin{Total: view.HumanBytes(n), Bars: ChartBars(days)}
+	for _, d := range prev {
+		prevAll += d.Down + d.Up
+		prevUp += d.Up
+	}
+	js, _ := json.Marshal(ser)
+	n := int64(len(days))
+	return UseWin{Total: view.HumanBytes(all), Bars: ChartBars(days), Series: string(js),
+		Avg: useStat(all, prevAll, n), UpAvg: useStat(up, prevUp, n)}
+}
+
+// useStat is the average of cur over n days and its change from prev, the total of the window before.
+func useStat(cur, prev, n int64) UseStat {
+	s := UseStat{Value: view.HumanBytes(cur / n)}
+	if prev > 0 {
+		d := float64(cur-prev) * 100 / float64(prev)
+		s.HasPct, s.Up, s.Pct = true, d >= 0, int(math.Round(math.Abs(d)))
+	}
+	return s
 }
 
 // RadiusUsage: bytes since the active subscription started, the daily chart for 7 and 30 days, and the
@@ -193,7 +239,9 @@ func (s *Core) RadiusUsage(ctx context.Context, c db.Customer) (*RadiusUsage, er
 	u.Total, u.Unit = view.HumanBytesParts(total)
 	now, loc := time.Now().Unix(), s.Location()
 	n1, n2 := Names2(LoginNames(c))
-	rows, err := s.Queries.ListRadiusUsageDaily(ctx, db.ListRadiusUsageDailyParams{Name1: n1, Name2: n2, Since: DayStart(now, loc).AddDate(0, 0, -29).Format("2006-01-02")})
+	// 60 days: the 30-day window and the 30 days before it, for the change in the averages
+	today := DayStart(now, loc)
+	rows, err := s.Queries.ListRadiusUsageDaily(ctx, db.ListRadiusUsageDailyParams{Name1: n1, Name2: n2, Since: today.AddDate(0, 0, -59).Format("2006-01-02")})
 	if err != nil {
 		return nil, err
 	}
@@ -206,8 +254,8 @@ func (s *Core) RadiusUsage(ctx context.Context, c db.Customer) (*RadiusUsage, er
 	for i, x := range rows {
 		totals[i] = DayTotal{Day: x.Day, Input: x.Input, Output: x.Output}
 	}
-	u.Week = useWindow(DailyUsage(totals, 7, now, loc))
-	u.Month = useWindow(DailyUsage(totals, 30, now, loc))
+	u.Week = useWindow(DailyUsage(totals, 7, now, loc), DailyRange(totals, today.AddDate(0, 0, -13), 7))
+	u.Month = useWindow(DailyUsage(totals, 30, now, loc), DailyRange(totals, today.AddDate(0, 0, -59), 30))
 	if len(ss) > 0 {
 		r := s.SessRows(ss[:1], now)[0]
 		u.Last = &UseLast{Start: r.Start, For: r.For, Total: view.HumanBytes(ss[0].InputOctets + ss[0].OutputOctets)}

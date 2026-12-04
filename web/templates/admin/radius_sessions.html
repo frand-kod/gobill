@@ -1,9 +1,12 @@
 {{define "content"}}
 {{with .Data}}
-<div id="live" x-data="liveSessions()" data-state="{{.State}}" data-url="/admin/radius/sessions.json" data-idle="{{T "Refreshes every 10 seconds"}}" data-updated="{{T "Updated %s"}}" data-failed="{{T "Connection lost, retrying"}}" data-empty="{{T "No data"}}" data-disconnect="{{T "Disconnect"}}">
+<div id="live" x-data="liveSessions()" data-state="{{.State}}" data-url="/admin/radius/sessions.json" data-idle="{{T "Refreshes every 10 seconds"}}" data-updated="{{T "Updated %s"}}" data-failed="{{T "Connection lost, retrying"}}" data-empty="{{T "No data"}}" data-disconnect="{{T "Disconnect"}}" data-pause="{{T "Pause"}}" data-resume="{{T "Resume"}}" data-paused="{{T "Paused"}}" data-speed="{{T "Speed"}}" data-sessions="{{T "%d sessions"}}">
 <div class="page-head">
   <h1 class="page-title">{{T "Online Sessions"}}{{template "callout" $.Intro}}</h1>
-  <p class="text-xs text-ink-2" role="status" :class="failed ? 'font-medium text-warn-fg' : 'text-ink-2'" x-text="status">{{T "Refreshes every 10 seconds"}}</p>
+  <div class="flex flex-wrap items-center gap-3">
+    <p class="text-xs text-ink-2" role="status" :class="failed ? 'font-medium text-warn-fg' : 'text-ink-2'" x-text="status">{{T "Refreshes every 10 seconds"}}</p>
+    <button class="btn btn-sm" type="button" :aria-pressed="paused ? 'true' : 'false'" @click="togglePause()" x-text="paused ? labels.resume : labels.pause">{{T "Pause"}}</button>
+  </div>
 </div>
 <div class="mb-4 grid grid-cols-2 gap-3">
   <div class="stat">
@@ -16,6 +19,10 @@
       <p class="text-sm"><span aria-hidden="true">↑</span> <span class="font-medium" x-text="tiles.up_text">{{.Tiles.UpText}}</span></p></div>
     <span class="text-info-fg">{{icon "activity"}}</span>
   </div>
+  <div class="stat col-span-2 sm:col-span-1">
+    <div><p class="stat-label">{{T "At plan limit"}}</p><p class="stat-num" x-text="tiles.at_limit">{{.Tiles.AtLimit}}</p></div>
+    <span class="text-warn-fg">{{icon "gauge"}}</span>
+  </div>
 </div>
 <form id="bulk" method="post"></form>
 <div class="card overflow-hidden">
@@ -25,20 +32,23 @@
       <input class="input ps-10" type="search" name="q" value="{{.Q}}" placeholder="{{T "Search"}}" aria-label="{{T "Search"}}">
     </div>
     <input type="hidden" name="per" value="{{.Nav.Per}}">
+    {{with .Filter.NAS}}<input type="hidden" name="nas" value="{{.}}">{{end}}
+    {{with .Filter.Kind}}<input type="hidden" name="type" value="{{.}}">{{end}}
+    {{if .Filter.Stale}}<input type="hidden" name="stale" value="1">{{end}}
     <button class="btn btn-ghost" type="submit">{{T "Search"}}</button>
     <button class="btn btn-danger ms-auto hidden" type="submit" form="bulk" formaction="/admin/radius/sessions/disconnect-many" data-bulk-disconnect data-confirm="{{T "Disconnect selected"}} ({n})?" data-confirm-danger>{{icon "x"}}<span>{{T "Disconnect selected"}}</span></button>
   </form>
-  <div class="overflow-x-auto">
-    <table class="table" id="sess-table">
-      <thead><tr><th class="w-10"><label class="flex size-10 items-center justify-center"><input type="checkbox" class="size-4 accent-brand-500" aria-label="{{T "Select all"}}" onchange="document.querySelectorAll('input[name=ids]').forEach(function(c){c.checked=event.target.checked})"></label></th><th>{{T "Username"}}</th><th>{{T "Plan Name"}}</th><th>{{T "NAS"}}</th><th>{{T "IP Address"}}</th><th>{{T "MAC Address"}}</th><th>{{T "Duration"}}</th><th>{{T "Usage"}}</th><th>{{T "Speed"}}</th><th></th></tr></thead>
-      <tbody id="sess-body">
-      {{range .Rows}}{{template "sessRow" .}}{{else}}
-        <tr class="sess-empty"><td class="py-8 text-center text-ink-2" colspan="10">{{T "No data"}}</td></tr>
-      {{end}}
-      </tbody>
-    </table>
-    <template id="sess-row-tpl">{{template "sessRow" .Blank}}</template>
-  </div>
+  <nav class="flex flex-wrap items-center gap-2 border-b border-line p-3" aria-label="{{T "Filter"}}">
+    {{range .Chips}}<a class="btn btn-sm" href="{{.Href}}"{{if .Active}} aria-current="page"{{end}}>{{T .Label}}{{if .Counted}} <span class="tabular-nums text-ink-2">{{.Count}}</span>{{end}}</a>
+    {{end}}
+  </nav>
+  <label class="flex min-h-11 items-center gap-2 border-b border-line px-3 text-sm text-ink-2"><input type="checkbox" class="size-4 accent-brand-500" aria-label="{{T "Select all"}}" onchange="document.querySelectorAll('input[name=ids]').forEach(function(c){c.checked=event.target.checked})"><span>{{T "Select all"}}</span></label>
+  <ul id="sess-body" class="divide-y divide-line">
+  {{range .Rows}}{{template "sessRow" .}}{{else}}
+    <li class="sess-empty py-8 text-center text-ink-2">{{T "No data"}}</li>
+  {{end}}
+  </ul>
+  <template id="sess-row-tpl">{{template "sessRow" .Blank}}</template>
 </div>
 {{template "pager" .Nav}}
 </div>
@@ -47,13 +57,35 @@
 {{end}}
 {{end}}
 
-{{/* one session row; the script clones the empty one for sessions that appear while the page is open */}}
-{{define "sessRow"}}<tr data-id="{{.ID}}">
-  <td class="w-10"><label class="flex size-10 items-center justify-center"><input type="checkbox" class="size-4 accent-brand-500" name="ids" value="{{.ID}}" form="bulk" aria-label="{{.User}}"></label></td>
-  <td><span data-f="user">{{.User}}</span> <span class="badge badge-warn{{if not .Stale}} hidden{{end}}" data-f="stale">{{T "Stale"}}</span></td>
-  <td class="whitespace-nowrap" data-f="plan">{{.Plan}}</td>
-  <td data-f="nas">{{.NAS}}</td><td data-f="ip">{{.IP}}</td><td class="text-xs text-ink-2" data-f="mac">{{.MAC}}</td><td data-f="for" title="{{.Start}}">{{.For}}</td><td class="whitespace-nowrap">↓ <span data-f="down">{{.Down}}</span> ↑ <span data-f="up">{{.Up}}</span></td>
-  <td><div class="flex items-center gap-2 whitespace-nowrap" role="img" aria-label="{{.Speed}}" data-f="meter"><span class="flex items-end gap-0.5" aria-hidden="true">{{range .Bars}}<i class="h-3 w-1.5 rounded-sm {{.}}"></i>{{end}}</span><span class="text-xs tabular-nums text-ink-2" data-f="speed">{{.Speed}}</span></div></td>
-  <td class="text-end"><form method="post" action="/admin/radius/sessions/{{.ID}}/disconnect" data-confirm="{{T "Disconnect"}} {{.User}}?" data-confirm-danger>
-    <button class="btn btn-danger btn-icon tip-end" type="submit" aria-label="{{T "Disconnect"}} {{.User}}" data-tip="{{T "Disconnect"}}">{{icon "unplug"}}</button></form></td>
-</tr>{{end}}
+{{/* one session: two lines. The script clones the empty one for sessions that appear while the page is open.
+     Classes the script sets (bg-ok-fg, bg-warn-fg, opacity-[0.55]) are written out here so the CSS build keeps them. */}}
+{{define "sessRow"}}<li class="sess flex flex-wrap items-center gap-x-3 gap-y-2 px-2 py-3" data-id="{{.ID}}">
+  <label class="flex size-11 shrink-0 items-center justify-center"><input type="checkbox" class="size-4 accent-brand-500" name="ids" value="{{.ID}}" form="bulk" aria-label="{{.User}}"></label>
+  <div class="flex min-w-0 flex-[1_1_16rem] flex-wrap items-center gap-x-4 gap-y-2{{if .Stale}} opacity-[0.55]{{end}}" data-f="body">
+    <div class="min-w-0 flex-[1_1_12rem]">
+      <p class="flex flex-wrap items-center gap-x-2 gap-y-1">
+        <span class="size-2 shrink-0 rounded-full {{if .Stale}}bg-warn-fg{{else}}bg-ok-fg{{end}}" data-f="dot" aria-hidden="true"></span>
+        <span class="break-all font-medium" data-f="user">{{.User}}</span>
+        <span class="text-xs text-ink-2" data-f="plan">{{.Plan}}</span>
+        <span class="badge badge-info{{if le .Multi 1}} hidden{{end}}" data-f="multi">{{printf (T "%d sessions") .Multi}}</span>
+        <span class="badge badge-warn{{if not .Stale}} hidden{{end}}" data-f="stale">{{T "Stale"}}</span>
+      </p>
+      <p class="truncate text-xs text-ink-2"><span data-f="nas">{{.NAS}}</span> · <span data-f="ip">{{.IP}}</span> · <span data-f="mac">{{.MAC}}</span></p>
+    </div>
+    <div class="basis-44 shrink-0 tabular-nums">
+      <p class="text-sm"><span aria-hidden="true">↓</span> <span class="font-medium" data-f="rate">{{.Rate}}</span></p>
+      <div class="{{if not .LimitText}}hidden{{end}}" data-f="limit-box">
+        <p class="text-xs text-ink-2">{{T "of"}} <span data-f="limit">{{.LimitText}}</span></p>
+        <div class="mt-1 h-1.5 overflow-hidden rounded-full bg-line" role="img" aria-label="{{T "Speed"}}: {{.Rate}} / {{.LimitText}}" data-f="bar-box">
+          <i class="block h-full rounded-full {{if .AtLimit}}bg-warn-fg{{else}}bg-ok-fg{{end}}" style="width: {{.Pct}}%" data-f="bar"></i>
+        </div>
+      </div>
+    </div>
+    <div class="shrink-0 text-end text-xs tabular-nums text-ink-2">
+      <p>↓ <span data-f="down">{{.Down}}</span> ↑ <span data-f="up">{{.Up}}</span></p>
+      <p data-f="for" title="{{.Start}}">{{.For}}</p>
+    </div>
+  </div>
+  <form class="shrink-0" method="post" action="/admin/radius/sessions/{{.ID}}/disconnect" data-confirm="{{T "Disconnect"}} {{.User}}?" data-confirm-danger>
+    <button class="btn btn-danger btn-icon size-11 tip-end" type="submit" aria-label="{{T "Disconnect"}} {{.User}}" data-tip="{{T "Disconnect"}}">{{icon "unplug"}}</button></form>
+</li>{{end}}

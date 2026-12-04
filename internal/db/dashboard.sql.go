@@ -62,3 +62,27 @@ func (q *Queries) CountSubscriptionsByStatus(ctx context.Context, status string)
 	err := row.Scan(&count)
 	return count, err
 }
+
+const countExpiredCustomers = `-- name: CountExpiredCustomers :one
+SELECT COUNT(DISTINCT s.customer_id) FROM subscriptions s
+WHERE s.status = 'expired'
+  AND NOT EXISTS (SELECT 1 FROM subscriptions a WHERE a.customer_id = s.customer_id AND a.status = 'active')
+`
+
+func (q *Queries) CountExpiredCustomers(ctx context.Context) (int64, error) {
+	row := q.db.QueryRowContext(ctx, countExpiredCustomers)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
+const countActiveCustomers = `-- name: CountActiveCustomers :one
+SELECT COUNT(DISTINCT customer_id) FROM subscriptions WHERE status = 'active'
+`
+
+func (q *Queries) CountActiveCustomers(ctx context.Context) (int64, error) {
+	row := q.db.QueryRowContext(ctx, countActiveCustomers)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}

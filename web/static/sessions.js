@@ -1,12 +1,11 @@
-// Live online sessions (/admin/radius/sessions). Every 10 s, while the page is visible, it fetches the same
-// URL as JSON. Alpine shows the tiles. Rows are matched by data-id and updated in place, so
+// Live online sessions (/admin/radius/sessions). Every 10 s, while the page is visible and not paused, it fetches
+// the same URL as JSON. Alpine shows the tiles. Rows are matched by data-id and updated in place, so
 // the checkboxes and the focus stay put. New rows flash once; rows that ended fade out.
 (function () {
   var EVERY_MS = 10000, NEW_MS = 1600, ENDED_MS = 600;
-  var SEG = 'h-3 w-1.5 rounded-sm ';
 
-  function setText(tr, field, text) {
-    var el = tr.querySelector('[data-f="' + field + '"]');
+  function setText(li, field, text) {
+    var el = li.querySelector('[data-f="' + field + '"]');
     if (el && el.textContent !== text) el.textContent = text;
   }
 
@@ -26,32 +25,43 @@
   }
   // ended rows fade out and go, except the ones the user has ticked
   function sweepEnded() {
-    document.querySelectorAll('#sess-body tr.row-ended').forEach(function (tr) {
-      if (!tr.querySelector('input:checked')) tr.remove();
+    document.querySelectorAll('#sess-body .row-ended').forEach(function (li) {
+      if (!li.querySelector('input:checked')) li.remove();
     });
   }
   document.addEventListener('change', function () { syncBulk(); sweepEnded(); });
 
-  function fill(tr, r, labels) {
-    ['user', 'plan', 'nas', 'ip', 'mac', 'for', 'up', 'down', 'speed'].forEach(function (f) {
-      setText(tr, f, r[f] == null ? '' : String(r[f]));
+  function fill(li, r, labels) {
+    ['user', 'plan', 'nas', 'ip', 'mac', 'for', 'up', 'down', 'rate', 'limit'].forEach(function (f) {
+      setText(li, f, r[f] == null ? '' : String(r[f]));
     });
-    var dur = tr.querySelector('[data-f="for"]');
+    var dur = li.querySelector('[data-f="for"]');
     if (dur) dur.title = r.start || '';
-    var stale = tr.querySelector('[data-f="stale"]');
+    var body = li.querySelector('[data-f="body"]');
+    if (body) body.classList.toggle('opacity-[0.55]', !!r.stale);
+    var dot = li.querySelector('[data-f="dot"]');
+    if (dot) dot.className = 'size-2 shrink-0 rounded-full ' + (r.stale ? 'bg-warn-fg' : 'bg-ok-fg');
+    var stale = li.querySelector('[data-f="stale"]');
     if (stale) stale.classList.toggle('hidden', !r.stale);
-    var meter = tr.querySelector('[data-f="meter"]');
-    if (meter) meter.setAttribute('aria-label', r.speed);
-    var bars = r.bars || [];
-    tr.querySelectorAll('[data-f="meter"] i').forEach(function (el, i) {
-      var cls = SEG + (bars[i] || 'bg-line');
-      if (el.className !== cls) el.className = cls;
-    });
-    var box = tr.querySelector('input[name=ids]');
+    var multi = li.querySelector('[data-f="multi"]');
+    if (multi) {
+      multi.textContent = (labels.sessions || '%d').replace('%d', r.multi);
+      multi.classList.toggle('hidden', !(r.multi > 1));
+    }
+    var limitBox = li.querySelector('[data-f="limit-box"]');
+    if (limitBox) limitBox.classList.toggle('hidden', !r.limit);
+    var bar = li.querySelector('[data-f="bar"]');
+    if (bar) {
+      bar.style.width = (r.pct || 0) + '%';
+      bar.className = 'block h-full rounded-full ' + (r.at_limit ? 'bg-warn-fg' : 'bg-ok-fg');
+    }
+    var barBox = li.querySelector('[data-f="bar-box"]');
+    if (barBox) barBox.setAttribute('aria-label', labels.speed + ': ' + r.rate + ' / ' + r.limit);
+    var box = li.querySelector('input[name=ids]');
     if (box) box.setAttribute('aria-label', r.user);
-    var form = tr.querySelector('form');
+    var form = li.querySelector('form');
     if (form) form.dataset.confirm = labels.disconnect + ' ' + r.user + '?';
-    var off = tr.querySelector('form button');
+    var off = li.querySelector('form button');
     if (off) off.setAttribute('aria-label', labels.disconnect + ' ' + r.user);
   }
 
@@ -60,6 +70,7 @@
       tiles: {},
       status: '',
       failed: false,
+      paused: false,
       labels: {},
       body: null,
       tpl: null,
@@ -73,15 +84,33 @@
           disconnect: el.dataset.disconnect || '',
           updated: el.dataset.updated || '',
           failed: el.dataset.failed || '',
-          empty: el.dataset.empty || ''
+          empty: el.dataset.empty || '',
+          idle: el.dataset.idle || '',
+          pause: el.dataset.pause || '',
+          resume: el.dataset.resume || '',
+          paused: el.dataset.paused || '',
+          speed: el.dataset.speed || '',
+          sessions: el.dataset.sessions || ''
         };
-        this.status = el.dataset.idle || '';
+        this.status = this.labels.idle;
         this.body = document.getElementById('sess-body');
         this.tpl = document.getElementById('sess-row-tpl');
         this.url = el.dataset.url + window.location.search;
         var self = this;
-        setInterval(function () { if (!document.hidden && !selecting()) self.refresh(); }, EVERY_MS);
-        document.addEventListener('visibilitychange', function () { if (!document.hidden && !selecting()) self.refresh(); });
+        setInterval(function () { if (self.live()) self.refresh(); }, EVERY_MS);
+        document.addEventListener('visibilitychange', function () { if (self.live()) self.refresh(); });
+      },
+
+      // polling runs unless the page is hidden, paused, or the user has ticked a session
+      live: function () {
+        return !document.hidden && !this.paused && !selecting();
+      },
+
+      togglePause: function () {
+        this.paused = !this.paused;
+        if (this.paused) { this.status = this.labels.paused; return; }
+        this.status = this.labels.idle;
+        this.refresh();
       },
 
       refresh: function () {
@@ -106,33 +135,29 @@
         if (empty && list.length) empty.remove();
         list.forEach(function (r) {
           ids[r.id] = true;
-          var tr = body.querySelector('tr[data-id="' + r.id + '"]');
-          if (!tr) {
-            tr = self.tpl.content.firstElementChild.cloneNode(true);
-            tr.setAttribute('data-id', r.id);
-            flash(tr, 'row-new', NEW_MS);
+          var li = body.querySelector('[data-id="' + r.id + '"]');
+          if (!li) {
+            li = self.tpl.content.firstElementChild.cloneNode(true);
+            li.setAttribute('data-id', r.id);
+            flash(li, 'row-new', NEW_MS);
           }
-          tr.classList.remove('row-ended');
-          fill(tr, r, self.labels);
+          li.classList.remove('row-ended');
+          fill(li, r, self.labels);
           var want = prev ? prev.nextElementSibling : body.firstElementChild;
-          if (tr !== want) body.insertBefore(tr, want);
-          prev = tr;
+          if (li !== want) body.insertBefore(li, want);
+          prev = li;
         });
         // sessions that are no longer open: fade out, then remove
-        body.querySelectorAll('tr[data-id]').forEach(function (tr) {
-          if (ids[tr.getAttribute('data-id')] || tr.classList.contains('row-ended')) return;
-          tr.classList.add('row-ended');
+        body.querySelectorAll('[data-id]').forEach(function (li) {
+          if (ids[li.getAttribute('data-id')] || li.classList.contains('row-ended')) return;
+          li.classList.add('row-ended');
         });
         setTimeout(sweepEnded, ENDED_MS);
         syncBulk();
-        if (!list.length && !body.querySelector('tr')) {
-          var none = document.createElement('tr');
-          var td = document.createElement('td');
-          none.className = 'sess-empty';
-          td.colSpan = 10;
-          td.className = 'py-8 text-center text-ink-2';
-          td.textContent = this.labels.empty;
-          none.appendChild(td);
+        if (!list.length && !body.querySelector('[data-id]')) {
+          var none = document.createElement('li');
+          none.className = 'sess-empty py-8 text-center text-ink-2';
+          none.textContent = this.labels.empty;
           body.appendChild(none);
         }
       }

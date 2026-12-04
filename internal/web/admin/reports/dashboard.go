@@ -25,10 +25,16 @@ type dashData struct {
 	ResetDay                 int // the income month starts on this day (reset_day, 2 to 28); 0 = the calendar month
 	ActiveSubs, ExpiredSubs  int64
 	Customers                int64
+	NoPlan                   int64 // customers with no subscription at all: Customers - active - expired, at least 0
 	OnlineNow                int64 // open RADIUS sessions, the tile links to the live page
 	Year                     int
-	Labels, Regs, Sales      string // JSON arrays for the charts
-	SalesTotal               int64  // Sales summed over the 12 months
+	ServerTime               string // "02-01-2006 15:04 WIB", the app zone
+	Labels, Sales            string // JSON arrays for the Sales chart (last salesMonths months)
+	NewThisMonth             int64  // customers registered in the current calendar month
+	DeltaDir                 int    // income vs the same span of the previous period: 1 up, -1 down, 0 equal or no previous data
+	DeltaPct                 int64  // abs percent change, shown only when HasDelta
+	HasDelta                 bool   // false when the previous span had no income
+	Down, Up                 string // live throughput, "" when no rate is known yet
 	MoneyPrefix, MoneySep    string // money's currency prefix and group separator, for the chart axis
 	ListLimit                int    // DashListLimit: the Customers tabs show "N+" at this many rows
 	Network                  network.NetCard
@@ -37,6 +43,7 @@ type dashData struct {
 }
 
 const (
+	salesMonths     = 6
 	lowVoucherStock = 5                // plans with fewer unused vouchers than this are flagged
 	expiryJobStale  = 15 * time.Minute // the expiry job writes expiry_last_run every minute
 	// noticeCacheFor: the bell counts are reused this long, so admin pages do not each rerun the lists.
@@ -49,6 +56,14 @@ func (s *Handlers) dashboard(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		s.Fail(w, "dashboard", err)
 		return
+	}
+	if a := core.AdminFrom(r); a != nil && (a.Role == "SuperAdmin" || a.Role == "Admin") && d.OnlineNow > 0 {
+		// a failing or empty throughput only hides the sub line
+		if dn, up, ok, err := s.net.Throughput(r.Context()); err != nil {
+			slog.Error("dashboard throughput", "err", err)
+		} else if ok {
+			d.Down, d.Up = dn, up
+		}
 	}
 	if s.ClockWarning != nil {
 		d.Warn = s.ClockWarning()
@@ -79,7 +94,36 @@ func (s *Handlers) cycleStart(ctx context.Context, now time.Time) (start time.Ti
 	return
 }
 
-// DashboardData gathers the tiles and the per-month series of the last 12 months in the app location.
+// prevSpan is the span of the previous income period that matches the elapsed part of the current one:
+// it starts one month before start and is as long as now-start, capped at the current start (a shorter month).
+func prevSpan(start, now time.Time) (from, to time.Time) {
+	from = start.AddDate(0, -1, 0)
+	to = from.Add(now.Sub(start))
+	if to.After(start) {
+		to = start
+	}
+	return
+}
+
+// incomeDelta compares the income so far with the previous period's. ok is false when prev is 0 (no percent).
+func incomeDelta(cur, prev int64) (dir int, pct int64, ok bool) {
+	if prev <= 0 {
+		return 0, 0, false
+	}
+	switch {
+	case cur > prev:
+		dir = 1
+	case cur < prev:
+		dir = -1
+	}
+	d := cur - prev
+	if d < 0 {
+		d = -d
+	}
+	return dir, d * 100 / prev, true
+}
+
+// DashboardData gathers the tiles and the per-month sales of the last 6 months in the app location.
 func (s *Handlers) DashboardData(ctx context.Context, now time.Time) (d dashData, err error) {
 	loc := s.Location()
 	now = now.In(loc)
@@ -96,10 +140,10 @@ func (s *Handlers) DashboardData(ctx context.Context, now time.Time) (d dashData
 	if d.IncomeMonth, err = sum(start, day.AddDate(0, 0, 1)); err != nil {
 		return
 	}
-	if d.ActiveSubs, err = s.Queries.CountSubscriptionsByStatus(ctx, "active"); err != nil {
+	if d.ActiveSubs, err = s.Queries.CountActiveCustomers(ctx); err != nil {
 		return
 	}
-	if d.ExpiredSubs, err = s.Queries.CountSubscriptionsByStatus(ctx, "expired"); err != nil {
+	if d.ExpiredSubs, err = s.Queries.CountExpiredCustomers(ctx); err != nil {
 		return
 	}
 	if d.Customers, err = s.Queries.CountCustomers(ctx); err != nil {
@@ -108,24 +152,31 @@ func (s *Handlers) DashboardData(ctx context.Context, now time.Time) (d dashData
 	if d.OnlineNow, err = s.Queries.CountOpenRadiusSessions(ctx, ""); err != nil {
 		return
 	}
+	pf, pt := prevSpan(start, now)
+	prev, err := sum(pf, pt)
+	if err != nil {
+		return
+	}
+	d.DeltaDir, d.DeltaPct, d.HasDelta = incomeDelta(d.IncomeMonth, prev)
+	d.NoPlan = max(0, d.Customers-d.ActiveSubs-d.ExpiredSubs)
 	d.Year = now.Year()
+	d.ServerTime = now.Format("02-01-2006 15:04 MST")
 	d.ListLimit = DashListLimit
 	d.MoneyPrefix, d.MoneySep = moneyfmt.Prefix, view.GroupSep()
-	labels, regs, sales := make([]string, 12), make([]int64, 12), make([]int64, 12)
-	// rolling window: the last 12 months, oldest first, ending with the current month
-	for m := 0; m < 12; m++ {
-		from := month.AddDate(0, m-11, 0)
-		to := from.AddDate(0, 1, 0)
+	labels, sales := make([]string, salesMonths), make([]int64, salesMonths)
+	// rolling window: the last months, oldest first, ending with the current month
+	for m := 0; m < salesMonths; m++ {
+		from := month.AddDate(0, m-(salesMonths-1), 0)
 		labels[m] = s.T(from.Month().String()[:3]) + from.Format(" 06")
-		if regs[m], err = s.Queries.CountCustomersBetween(ctx, db.CountCustomersBetweenParams{CreatedAt: from.Unix(), CreatedAt_2: to.Unix()}); err != nil {
+		if sales[m], err = sum(from, from.AddDate(0, 1, 0)); err != nil {
 			return
 		}
-		if sales[m], err = sum(from, to); err != nil {
-			return
-		}
-		d.SalesTotal += sales[m]
 	}
-	d.Labels, d.Regs, d.Sales = jsonStr(labels), jsonStr(regs), jsonStr(sales)
+	d.NewThisMonth, err = s.Queries.CountCustomersBetween(ctx, db.CountCustomersBetweenParams{CreatedAt: month.Unix(), CreatedAt_2: month.AddDate(0, 1, 0).Unix()})
+	if err != nil {
+		return
+	}
+	d.Labels, d.Sales = jsonStr(labels), jsonStr(sales)
 	// a failing card is logged and blanked (its template shows "Data could not be loaded"); the page still renders
 	if d.dashWidgets, err = s.WidgetData(ctx, now); err != nil {
 		return

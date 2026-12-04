@@ -2,7 +2,8 @@
 {{with .Data}}
 {{if .Warn}}<p class="alert alert-warn" role="alert">{{icon "triangle-alert"}}<span>{{.Warn}}</span></p>{{end}}
 {{$mgr := or (eq $.Admin.Role "SuperAdmin") (eq $.Admin.Role "Admin")}}
-<div class="page-head"><h1 class="page-title">{{T "Dashboard"}}{{template "callout" $.Intro}}</h1>
+<div class="page-head"><div class="min-w-0"><h1 class="page-title">{{T "Dashboard"}}{{template "callout" $.Intro}}</h1>
+<p class="text-sm text-ink-2" id="server-time">{{T "Server time"}}: {{.ServerTime}}</p></div>
 {{if or $mgr (eq $.Admin.Role "Agent") (eq $.Admin.Role "Sales")}}
 <nav class="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap" aria-label="{{T "Quick actions"}}">
   <a class="btn btn-primary min-w-0 px-2" href="/admin/recharge">{{icon "wallet"}}<span>{{T "Recharge"}}</span></a>
@@ -13,44 +14,34 @@
 {{end}}
 </div>
 {{with $.Setup}}{{if .Show}}<p class="mb-4 text-sm"><a class="link" href="/admin/setup">{{T "Quick setup"}}</a></p>{{end}}{{end}}
-<div class="mb-4 grid grid-cols-2 gap-3 xl:grid-cols-5">
-  <a href="/admin/transactions" class="stat py-3">
-    <div><p class="stat-label">{{T "Income Today"}}</p><p class="stat-num" id="tile-today">{{money .IncomeToday}}</p></div>
-    <span class="text-info-fg">{{icon "banknote"}}</span>
+<div class="mb-4 grid gap-3" style="grid-template-columns: repeat(auto-fit, minmax(260px, 1fr))">
+  <a href="/admin/transactions" class="kpi">
+    <p class="kpi-label">{{T "Income now"}}</p>
+    <p class="kpi-num" id="tile-month">{{money .IncomeMonth}}</p>
+    <p class="kpi-sub">{{if .HasDelta}}{{if gt .DeltaDir 0}}<span class="text-ok-fg">&uarr; {{.DeltaPct}}%</span>{{else if lt .DeltaDir 0}}<span class="text-warn-fg">&darr; {{.DeltaPct}}%</span>{{else}}<span>{{.DeltaPct}}%</span>{{end}} {{T "from last period"}} &middot; {{end}}{{T "today"}} <span id="tile-today" class="tabular-nums">{{money .IncomeToday}}</span></p>
   </a>
-  <a href="/admin/transactions" class="stat py-3">
-    <div><p class="stat-label">{{if .ResetDay}}{{printf (T "Income this period (since day %d)") .ResetDay}}{{else}}{{T "Income This Month"}}{{end}}</p><p class="stat-num" id="tile-month">{{money .IncomeMonth}}</p></div>
-    <span class="text-ok-fg">{{icon "circle-dollar-sign"}}</span>
+  <a href="/admin/customers" class="kpi">
+    <p class="kpi-label">{{T "Active customers"}}</p>
+    <p class="kpi-num" id="tile-subs">{{.ActiveSubs}} / {{.Customers}}</p>
+    <p class="kpi-sub"><span class="text-warn-fg">{{.ExpiredSubs}} {{T "expired"}}</span> &middot; {{.NoPlan}} {{T "without a plan"}}</p>
   </a>
-  <div class="stat stat-split">
-    <div class="stat-split-in">
-      <div class="stat-part py-3">
-        <div class="min-w-0"><p class="stat-label">{{T "Active"}} / {{T "Expired"}}</p><p class="stat-num" id="tile-subs">{{.ActiveSubs}} / {{.ExpiredSubs}}</p></div>
-        <span class="shrink-0 text-warn-fg">{{icon "clock"}}</span>
-      </div>
-      <span class="stat-sep" aria-hidden="true"></span>
-      <a href="/admin/customers" class="stat-part narrow py-3">
-        <div class="min-w-0"><p class="stat-label">{{T "Customer"}}</p><p class="stat-num" id="tile-customers">{{.Customers}}</p></div>
-        <span class="shrink-0 text-ink-2">{{icon "users"}}</span>
-      </a>
-    </div>
-  </div>
-  {{if $mgr}}<a href="/admin/radius/sessions" class="stat py-3">
-    <div><p class="stat-label">{{T "Online (RADIUS)"}}</p><p class="stat-num" id="tile-online">{{.OnlineNow}}</p></div>
-    <span class="text-ok-fg">{{icon "wifi"}}</span>
+  {{if $mgr}}<a href="/admin/radius/sessions" class="kpi">
+    <p class="kpi-label">{{T "Online now"}}</p>
+    <p class="kpi-num" id="tile-online">{{.OnlineNow}}</p>
+    {{if .Down}}<p class="kpi-sub tabular-nums">&darr; {{.Down}} &middot; &uarr; {{.Up}}</p>{{end}}
   </a>
-  <a href="/admin/routers" class="stat py-3{{if .Network.Offline}} border-err-fg{{end}}">
-    <div><p class="stat-label">{{T "Network"}}</p>{{if .NetErr}}<p class="text-sm text-err-fg">{{T "Data could not be loaded"}}</p>{{else}}<p class="{{if .Network.Offline}}stat-num text-err-fg{{else}}text-base font-normal text-ink-2{{end}}" id="tile-network">{{.Network.Online}}/{{len .Network.Rows}} {{T "Online"}}</p>{{if .Network.OfflineNames}}<p class="text-xs text-err-fg">{{.Network.Offline}} {{T "Offline"}}: {{range $i, $n := .Network.OfflineNames}}{{if $i}}, {{end}}{{$n}}{{end}}</p>{{end}}{{end}}</div>
-    <span class="{{if .Network.Offline}}text-err-fg{{else}}text-ok-fg{{end}}">{{icon "network"}}</span>
+  <a href="/admin/routers" class="kpi{{if .Network.Offline}} border-err-fg{{end}}">
+    <p class="kpi-label">{{T "Router"}}</p>
+    {{if .NetErr}}<p class="text-sm text-err-fg">{{T "Data could not be loaded"}}</p>{{else}}<p class="kpi-num{{if .Network.Offline}} text-err-fg{{end}}" id="tile-network">{{if .Network.Offline}}{{.Network.Offline}} {{T "Offline"}}{{else}}{{.Network.Online}}/{{len .Network.Rows}} {{T "Online"}}{{end}}</p>
+    <p class="kpi-sub">{{printf (T "%d of %d online") .Network.Online (len .Network.Rows)}}</p>{{end}}
   </a>{{end}}
 </div>
-<div id="dash-grid" class="grid gap-4 xl:grid-cols-5">
-<div class="flex min-w-0 flex-col gap-4 xl:col-span-3">
+<div id="dash-grid" class="flex flex-wrap items-start gap-4">
+<div class="flex min-w-0 flex-col gap-4" style="flex: 999 1 560px">
 {{/* Customers: the expiring and the expired lists. The tab and the day filter are Alpine state (gbCustomers in dashboard.js);
      the URL hash #customers-expiring-0 or #customers-expired-3 sets them, and the admin bell links there. */}}
-<section class="card flex flex-col overflow-hidden" id="customers" aria-labelledby="customers-title" data-collapse="customers" data-limit="{{.ListLimit}}" x-data="gbCustomers()" x-init="read()" @hashchange.window="read()">
-  <h2 class="card-title flex min-h-14 flex-wrap items-center justify-between gap-2" id="customers-title"><span>{{T "Customers"}}</span>
-    <span class="flex items-center gap-3"><a class="link" href="/admin/subscriptions?status=active&sort=expires&dir=asc" x-show="tab === 'expiring'">{{T "See all"}}</a>{{template "collapse" "customers"}}</span></h2>
+<section class="card dash-card flex flex-col overflow-hidden" id="customers" aria-labelledby="customers-title" data-collapse="customers" data-limit="{{.ListLimit}}" x-data="gbCustomers()" x-init="read()" @hashchange.window="read()">
+  <h2 class="card-title flex min-h-14 flex-wrap items-center justify-between gap-2" id="customers-title"><span>{{T "Customers"}}</span>{{template "collapse" "customers"}}</h2>
   <div id="customers-body" data-collapse-body>
   <div class="flex flex-wrap items-center justify-between gap-2 px-4 py-3">
     <div class="flex flex-wrap gap-2" role="tablist" aria-label="{{T "Customers"}}">
@@ -65,41 +56,30 @@
   </div>
   <div role="tabpanel" id="customers-expiring" aria-labelledby="customers-tab-expiring" data-list="expiring" x-show="tab === 'expiring'">
   {{if .ExpiringErr}}<p class="card-body text-sm text-err-fg">{{T "Data could not be loaded"}}</p>
-  {{else if .Expiring}}<div class="max-h-[22rem] overflow-auto"><table class="table">
-    <thead><tr><th>{{T "Username"}}</th><th class="font-medium">{{T "Expires"}}</th><th></th></tr></thead>
-    <tbody>{{template "expiry-rows" .Expiring}}</tbody>
-  </table></div>
+  {{else if .Expiring}}<ul class="max-h-[26rem] overflow-auto border-t border-line">{{template "expiry-rows" .Expiring}}</ul>
   <p class="card-body text-sm text-ink-2" style="display: none" x-show="count('expiring') === 0">{{T "Nothing here for this filter."}}</p>
   {{else}}<p class="card-body text-sm text-ink-2">{{T "No plans end in the next 7 days."}}</p>{{end}}
   </div>
   <div role="tabpanel" id="customers-expired" aria-labelledby="customers-tab-expired" data-list="expired" x-show="tab === 'expired'">
   {{if .RecentErr}}<p class="card-body text-sm text-err-fg">{{T "Data could not be loaded"}}</p>
-  {{else if .Recent}}<div class="max-h-[22rem] overflow-auto"><table class="table">
-    <thead><tr><th>{{T "Username"}}</th><th class="font-medium">{{T "Expires"}}</th><th></th></tr></thead>
-    <tbody>{{template "expiry-rows" .Recent}}</tbody>
-  </table></div>
+  {{else if .Recent}}<ul class="max-h-[26rem] overflow-auto border-t border-line">{{template "expiry-rows" .Recent}}</ul>
   <p class="card-body text-sm text-ink-2" style="display: none" x-show="count('expired') === 0">{{T "Nothing here for this filter."}}</p>
   {{else}}<p class="card-body text-sm text-ink-2">{{T "No plans ended in the last 7 days."}}</p>{{end}}
   </div>
-  </div>
-</section>
-{{/* Sales | New customers: one card, two tabs, one monthly chart each. gbSalesTabs (dashboard.js) resizes a chart when its tab opens. */}}
-<section class="card flex flex-col overflow-hidden xl:flex-1" aria-labelledby="sales-title" data-collapse="sales" x-data="gbSalesTabs()">
-  <h2 class="card-title flex min-h-14 flex-wrap items-center justify-between gap-2" id="sales-title"><span>{{T "Sales"}} | {{T "New customers"}}</span>{{template "collapse" "sales"}}</h2>
-  <div id="sales-body" class="card-body" data-collapse-body>
-    <div class="flex flex-wrap gap-2" role="tablist" aria-label="{{T "Sales"}} | {{T "New customers"}}">
-      <button type="button" role="tab" id="sales-tab-sales" aria-controls="sales-panel-sales" class="btn btn-sm" :aria-selected="t === 'sales' ? 'true' : 'false'" :tabindex="t === 'sales' ? 0 : -1" @click="show('sales')">{{T "Sales"}}</button>
-      <button type="button" role="tab" id="sales-tab-regs" aria-controls="sales-panel-regs" class="btn btn-sm" :aria-selected="t === 'regs' ? 'true' : 'false'" :tabindex="t === 'regs' ? 0 : -1" @click="show('regs')">{{T "New customers"}}</button>
-    </div>
-    <div class="mt-3 h-36" role="tabpanel" id="sales-panel-sales" aria-labelledby="sales-tab-sales" x-show="t === 'sales'"><canvas data-chart="bar" data-money="1" data-money-prefix="{{.MoneyPrefix}}" data-money-sep="{{.MoneySep}}" data-label="{{T "Sales"}}" data-labels="{{.Labels}}" data-values="{{.Sales}}" role="img" aria-label="{{T "Sales per month"}}"></canvas></div>
-    <p class="mt-2 text-sm tabular-nums" x-show="t === 'sales'">{{T "Total 12 months"}}: {{money .SalesTotal}}</p>
-    <div class="mt-3 h-36" role="tabpanel" id="sales-panel-regs" aria-labelledby="sales-tab-regs" x-show="t === 'regs'"><canvas data-chart="bar" data-label="{{T "Customer"}}" data-labels="{{.Labels}}" data-values="{{.Regs}}" role="img" aria-label="{{T "New customers per month"}}"></canvas></div>
+  <p class="flex justify-end border-t border-line px-4 py-3 text-sm"><a class="link" href="/admin/subscriptions?status=active&sort=expires&dir=asc" x-show="tab === 'expiring'">{{T "See all"}} &rarr;</a><a class="link" style="display: none" href="/admin/subscriptions?status=expired&sort=expires&dir=desc" x-show="tab === 'expired'">{{T "See all"}} &rarr;</a></p>
   </div>
 </section>
 </div>
-<div class="flex min-w-0 flex-col gap-4 xl:col-span-2">
+<div class="flex min-w-0 flex-col gap-4" style="flex: 1 1 360px">
+<section class="card dash-card flex flex-col overflow-hidden" aria-labelledby="sales-title" data-collapse="sales">
+  <h2 class="card-title flex min-h-14 flex-wrap items-center justify-between gap-2" id="sales-title"><span>{{T "Sales"}}</span>{{template "collapse" "sales"}}</h2>
+  <div id="sales-body" class="card-body" data-collapse-body>
+    <div class="h-40"><canvas data-chart="bar" data-last-accent="1" data-money="1" data-money-prefix="{{.MoneyPrefix}}" data-money-sep="{{.MoneySep}}" data-label="{{T "Sales"}}" data-labels="{{.Labels}}" data-values="{{.Sales}}" role="img" aria-label="{{T "Sales per month"}}"></canvas></div>
+    <p class="mt-3 text-sm">{{T "New customers this month"}}: <span class="font-semibold tabular-nums" id="tile-new">{{.NewThisMonth}}</span></p>
+  </div>
+</section>
 {{if $mgr}}
-<section class="card flex flex-col overflow-hidden" aria-labelledby="usage-title" data-collapse="usage" x-data="{ win: 7 }">
+<section class="card dash-card flex flex-col overflow-hidden" aria-labelledby="usage-title" data-collapse="usage" x-data="{ win: 7 }">
   <h2 class="card-title flex min-h-14 flex-wrap items-center justify-between gap-2" id="usage-title"><span>{{T "Usage"}}</span>
     <span class="flex items-center gap-3"><span class="flex flex-wrap gap-2" role="group" aria-label="{{T "Usage"}}">
       <button type="button" class="btn btn-sm" :aria-pressed="win === 7 ? 'true' : 'false'" @click="win = 7">{{T "7 days"}}</button>
@@ -113,7 +93,7 @@
   </div>
 </section>
 {{end}}
-<section class="card flex flex-col overflow-hidden xl:flex-1" aria-labelledby="logs-title" data-collapse="logs">
+<section class="card dash-card flex flex-col overflow-hidden" aria-labelledby="logs-title" data-collapse="logs" data-collapsed-default>
   <h2 class="card-title flex min-h-14 items-center justify-between gap-2" id="logs-title"><span>{{T "Activity Log"}}</span>
     <span class="flex items-center gap-3">{{if $mgr}}<a class="link" href="/admin/logs">{{T "See all"}}</a>{{end}}{{template "collapse" "logs"}}</span></h2>
   <div id="logs-body" data-collapse-body><div class="max-h-[22rem] overflow-auto"><table class="table">
@@ -130,23 +110,27 @@
 {{end}}
 {{end}}
 {{define "collapse"}}<button type="button" class="btn btn-ghost btn-icon card-toggle hidden" data-collapse-toggle aria-controls="{{.}}-body" aria-expanded="true" aria-label="{{T "Show or hide"}}">{{icon "chevron-down"}}</button>{{end}}
-{{define "expiry-rows"}}{{range .}}<tr data-days="{{.Days}}" x-show="fits({{.Days}})">
-  <td class="gb-who-cell"><span class="gb-who" data-pop>
-    <a class="link" data-pop-trigger href="/admin/customers/{{.CustomerID}}">{{.Username}}</a>
-    <span class="gb-pop">
-      <span class="block font-medium text-ink">{{.Fullname}}</span>
-      <span class="mt-1 grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5">
-        <span class="text-ink-2">{{T "Plan"}}</span><span>{{.Plan}}</span>
-        <span class="text-ink-2">{{T "Phone"}}</span><span class="tabular-nums">{{with .Phone}}{{.}}{{else}}—{{end}}</span>
-        <span class="text-ink-2">{{T "Balance"}}</span><span class="tabular-nums">{{.Balance}}</span>
-        <span class="text-ink-2">{{T "Last seen"}}</span><span>{{with .LastSeen}}{{.}}{{else}}{{T "Never seen online"}}{{end}}</span>
+{{define "expiry-rows"}}{{range .}}<li data-days="{{.Days}}" x-show="fits({{.Days}})" class="flex items-center gap-3 border-b border-line px-4 py-3 last:border-b-0">
+  <span class="flex size-10 shrink-0 items-center justify-center rounded-full bg-surface-2 text-sm font-semibold text-ink-2" aria-hidden="true">{{.Initials}}</span>
+  <div class="min-w-0 flex-1">
+    <span class="gb-who" data-pop>
+      <a class="link font-medium" data-pop-trigger href="/admin/customers/{{.CustomerID}}">{{.Username}}</a>
+      <span class="gb-pop">
+        <span class="block font-medium text-ink">{{.Fullname}}</span>
+        <span class="mt-1 grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5">
+          <span class="text-ink-2">{{T "Plan"}}</span><span>{{.Plan}}</span>
+          <span class="text-ink-2">{{T "Phone"}}</span><span class="tabular-nums">{{with .Phone}}{{.}}{{else}}—{{end}}</span>
+          <span class="text-ink-2">{{T "Balance"}}</span><span class="tabular-nums">{{.Balance}}</span>
+          <span class="text-ink-2">{{T "Last seen"}}</span><span>{{with .LastSeen}}{{.}}{{else}}{{T "Never seen online"}}{{end}}</span>
+        </span>
+        <a class="link mt-2 block" href="/admin/customers/{{.CustomerID}}">{{T "Open customer"}}</a>
       </span>
-      <a class="link mt-2 block" href="/admin/customers/{{.CustomerID}}">{{T "Open customer"}}</a>
     </span>
-  </span></td>
-  <td class="whitespace-nowrap font-medium{{if eq .Days 0}} text-warn-fg{{end}}" title="{{.Expires}}">{{.When}}</td>
-  <td class="whitespace-nowrap text-end">
-    {{if .WA}}<a class="btn btn-icon tip-end text-[#25D366]" href="{{.WA}}" target="_blank" rel="noopener" aria-label="WhatsApp {{.Username}}" data-tip="WhatsApp">{{icon "message-circle"}}</a>{{end}}
-    <a class="btn btn-icon tip-end" href="/admin/recharge?customer={{urlquery .Username}}" aria-label="{{T "Recharge"}} {{.Username}}" data-tip="{{T "Recharge"}}">{{icon "wallet"}}</a>
-  </td>
-</tr>{{end}}{{end}}
+    <p class="truncate text-xs text-ink-2">{{.Plan}} &middot; <span class="tabular-nums">{{.Balance}}</span></p>
+  </div>
+  <span class="shrink-0 text-end text-sm font-medium{{if eq .Days 0}} text-warn-fg{{end}}" title="{{.Expires}}">{{.When}}</span>
+  <span class="flex shrink-0 gap-1">
+    {{if .WA}}<a class="btn btn-icon min-h-11 min-w-11 tip-end text-[#25D366]" href="{{.WA}}" target="_blank" rel="noopener" aria-label="WhatsApp {{.Username}}" data-tip="WhatsApp">{{icon "message-circle"}}</a>{{end}}
+    <a class="btn btn-icon min-h-11 min-w-11 tip-end" href="/admin/recharge?customer={{urlquery .Username}}" aria-label="{{T "Recharge"}} {{.Username}}" data-tip="{{T "Recharge"}}">{{icon "wallet"}}</a>
+  </span>
+</li>{{end}}{{end}}

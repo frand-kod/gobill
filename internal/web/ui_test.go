@@ -26,7 +26,7 @@ func TestDashboardTiles(t *testing.T) {
 	w := do(e.h, "GET", "/admin", nil, e.c)
 	body := w.Body.String()
 	for _, want := range []string{
-		`id="tile-today">Rp 25.000<`, `id="tile-month">Rp 25.000<`, `id="tile-subs">1 / 0<`, `id="tile-customers">1<`,
+		`id="tile-today" class="tabular-nums">Rp 25.000<`, `id="tile-month">Rp 25.000<`, `id="tile-subs">1 / 1<`,
 		`data-chart="bar"`, `data-money="1"`, `25000`, // sales series; the month position depends on the date
 	} {
 		if w.Code != 200 || !strings.Contains(body, want) {
