@@ -62,23 +62,19 @@ func TestDashboardSurvivesFailingCard(t *testing.T) {
 	}
 }
 
-// The Network tile says "offline" and names up to three offline routers.
+// The Router tile says "<n> Offline" in the error colour and carries no router names.
 func TestDashboardTileNamesOfflineRouters(t *testing.T) {
 	e := englishApp(t)
 	off := sql.NullInt64{Int64: 0, Valid: true}
-	for _, n := range []string{"core-a", "core-b", "core-c", "core-d"} {
+	for _, n := range []string{"core-a", "core-b"} {
 		mkRouter(t, e.q, n, 1, "api", off, sql.NullInt64{})
 	}
 	body := do(e.h, "GET", "/admin", nil, e.c).Body.String()
-	i := strings.Index(body, "4 Offline: ")
-	if i < 0 {
-		t.Fatal("tile line '4 Offline: ...' missing")
+	if !strings.Contains(body, `text-err-fg" id="tile-network">2 Offline<`) {
+		t.Error("router tile '2 Offline' missing")
 	}
-	line := body[i+len("4 Offline: "):]
-	line = line[:strings.Index(line, "<")]
-	names := strings.Split(line, ", ")
-	if len(names) != 3 {
-		t.Errorf("named %d routers (%q), want 3", len(names), line)
+	if strings.Contains(body, "core-a") {
+		t.Error("router names on the tile")
 	}
 }
 

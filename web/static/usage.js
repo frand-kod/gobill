@@ -67,4 +67,73 @@
       }
     };
   };
+
+  // gbUsageLine draws the customer's 30-day usage as a line chart on canvas[data-series] (radius_usage.html).
+  // It is drawn when its tab first opens and resized each time after that. The colours are read once.
+  window.gbUsageLine = function (el) {
+    if (!el) return;
+    if (el.gbChart) { el.gbChart.resize(); return; }
+    if (!window.Chart) return;
+    var css = getComputedStyle(document.documentElement);
+    var text = css.getPropertyValue('--text-2').trim() || '#575f69';
+    var grid = css.getPropertyValue('--border').trim() || '#cfd4db';
+    var down = css.getPropertyValue('--info-fg').trim() || '#1a5a9e';
+    var up = css.getPropertyValue('--warn-fg').trim() || '#7a4a00';
+    var s = JSON.parse(el.dataset.series || '{}'), last = (s.labels || []).length - 1;
+    var reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    // alpha adds a two-digit alpha to a #rrggbb colour; the gradient fades the download colour out
+    function alpha(c, a) { return c.charAt(0) === '#' && c.length === 7 ? c + Math.round(a * 255).toString(16).padStart(2, '0') : c; }
+    // bytes formats an axis tick the way Go's HumanBytes formats a total: "512 B", "1.20 GB"
+    function bytes(n) {
+      var units = ['B', 'KB', 'MB', 'GB', 'TB'], i = 0, f = n;
+      while (f >= 1024 && i < 4) { f /= 1024; i++; }
+      return i === 0 ? Math.round(f) + ' B' : f.toFixed(2) + ' ' + units[i];
+    }
+    // short turns YYYY-MM-DD into DD/MM for the axis
+    function short(d) { return d.slice(8, 10) + '/' + d.slice(5, 7); }
+    function line(color, fill) {
+      return { borderColor: color, fill: fill, cubicInterpolationMode: 'monotone', pointRadius: 0, pointHitRadius: 8, borderWidth: 2 };
+    }
+    var download = line(down, true);
+    download.label = el.dataset.labelDown;
+    download.data = s.down;
+    download.backgroundColor = function (c) {
+      var area = c.chart.chartArea;
+      if (!area) return alpha(down, 0.2);
+      var g = c.chart.ctx.createLinearGradient(0, area.top, 0, area.bottom);
+      g.addColorStop(0, alpha(down, 0.28));
+      g.addColorStop(1, alpha(down, 0));
+      return g;
+    };
+    var upload = line(up, false);
+    upload.label = el.dataset.labelUp;
+    upload.data = s.up;
+    el.gbChart = new Chart(el, {
+      type: 'line',
+      data: { labels: s.labels, datasets: [download, upload] },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        animation: reduce ? false : {},
+        interaction: { mode: 'index', intersect: false },
+        plugins: {
+          legend: { position: 'top', align: 'start', labels: { color: text, boxWidth: 10, boxHeight: 10 } },
+          tooltip: {
+            mode: 'index',
+            intersect: false,
+            callbacks: {
+              label: function (c) { return c.dataset.label + ': ' + (c.datasetIndex === 0 ? s.downText : s.upText)[c.dataIndex]; }
+            }
+          }
+        },
+        scales: {
+          x: {
+            ticks: { color: text, autoSkip: false, maxRotation: 0, callback: function (v, i) { return i % 5 === 0 || i === last ? short(s.labels[i]) : ''; } },
+            grid: { display: false }
+          },
+          y: { beginAtZero: true, ticks: { color: text, callback: function (v) { return bytes(v); } }, grid: { color: grid } }
+        }
+      }
+    });
+  };
 })();

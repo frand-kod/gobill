@@ -104,7 +104,7 @@ func TestRadiusSessionsJSON(t *testing.T) {
 	}
 	// the page itself renders the same rows and the tiles
 	body := do(h, "GET", "/admin/radius/sessions", nil, c).Body.String()
-	if !strings.Contains(body, `data-id="`) || !strings.Contains(body, "↓1,0 Mbps") {
+	if !strings.Contains(body, `data-id="`) || !strings.Contains(body, "1,0 Mbps") {
 		t.Fatal("page does not show the session and its speed")
 	}
 }

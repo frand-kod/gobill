@@ -183,6 +183,13 @@
   a.stat:hover { box-shadow: inset 3px 0 0 var(--border-strong); }
   .stat-num { font-size: var(--fs-title); font-weight: var(--fw-bold); font-variant-numeric: tabular-nums; line-height: 1.25; }
   .stat-label { font-size: var(--fs-small); @apply text-ink-2; }
+  /* dashboard: big KPI card and 8px cards */
+  .dash-card { border-radius: var(--r-md); }
+  .kpi { display: block; padding: var(--sp-4); border-radius: var(--r-md); @apply border border-line bg-surface; }
+  a.kpi { @apply hover:bg-surface-2; }
+  .kpi-label { font-size: var(--fs-small); @apply text-ink-2; }
+  .kpi-num { font-size: 2rem; font-weight: 600; font-variant-numeric: tabular-nums; line-height: 1.2; margin-block: var(--sp-1); }
+  .kpi-sub { font-size: var(--fs-small); @apply text-ink-2; }
   /* big number: a headline total, the unit half size beside it: <p class="big-num">112.61<span class="unit">GB</span></p> */
   .big-num { font-size: 2.25rem; font-weight: var(--fw-bold); font-variant-numeric: tabular-nums; line-height: 1.25; }
   .big-num .unit { font-size: 0.5em; font-weight: var(--fw-medium); margin-left: var(--sp-1); @apply text-ink-2; }

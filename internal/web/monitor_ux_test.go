@@ -93,18 +93,18 @@ func TestLogsPageLinksLoginAttempts(t *testing.T) {
 	}
 }
 
-// The income tile names the start of its period when reset_day moves it.
+// The income tile keeps one label, "Income now", also when reset_day moves the start of its period.
 func TestDashboardIncomeLabelResetDay(t *testing.T) {
 	e := englishApp(t)
 	ctx := t.Context()
-	if body := do(e.h, "GET", "/admin", nil, e.c).Body.String(); !strings.Contains(body, "Income This Month") {
+	if body := do(e.h, "GET", "/admin", nil, e.c).Body.String(); !strings.Contains(body, "Income now") {
 		t.Error("default month label missing")
 	}
 	if err := e.q.UpsertSetting(ctx, db.UpsertSettingParams{Key: "reset_day", Value: "15"}); err != nil {
 		t.Fatal(err)
 	}
-	if body := do(e.h, "GET", "/admin", nil, e.c).Body.String(); !strings.Contains(body, "Income this period (since day 15)") {
-		t.Error("reset_day label missing")
+	if body := do(e.h, "GET", "/admin", nil, e.c).Body.String(); !strings.Contains(body, "Income now") || strings.Contains(body, "since day 15") {
+		t.Error("income label changed with reset_day")
 	}
 }
 

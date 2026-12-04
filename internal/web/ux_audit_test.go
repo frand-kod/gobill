@@ -30,7 +30,7 @@ func TestDashboardExpiringTodayBadge(t *testing.T) {
 		t.Fatal(err)
 	}
 	const badge = `font-medium text-warn-fg"`
-	if body := do(e.h, "GET", "/admin", nil, e.c).Body.String(); !strings.Contains(body, badge) || !strings.Contains(body, " lagi</td>") {
+	if body := do(e.h, "GET", "/admin", nil, e.c).Body.String(); !strings.Contains(body, badge) || !strings.Contains(body, " lagi</span>") {
 		t.Fatal("no time left in warning colour for a plan ending today")
 	}
 	if _, err := e.srv.conn.Exec(`UPDATE subscriptions SET expires_at = ?`, now.AddDate(0, 0, 3).Unix()); err != nil {

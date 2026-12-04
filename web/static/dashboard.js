@@ -12,7 +12,8 @@
       body.hidden = !open;
       btn.setAttribute('aria-expanded', open ? 'true' : 'false');
     }
-    show(read(key) !== 'collapsed');
+    var saved = read(key);
+    show(saved === null ? !card.hasAttribute('data-collapsed-default') : saved !== 'collapsed');
     btn.classList.remove('hidden');
     btn.addEventListener('click', function () {
       var open = btn.getAttribute('aria-expanded') !== 'true';
@@ -41,7 +42,7 @@ window.gbCustomers = function () {
     fits: function (days) { return days < Math.max(this.f, 1); },
     count: function (list) {
       var n = 0, self = this;
-      document.querySelectorAll('#customers [data-list="' + list + '"] tr[data-days]').forEach(function (tr) {
+      document.querySelectorAll('#customers [data-list="' + list + '"] [data-days]').forEach(function (tr) {
         if (self.fits(+tr.dataset.days)) n++;
       });
       return n;
@@ -50,20 +51,6 @@ window.gbCustomers = function () {
     label: function (list) {
       var n = this.count(list), limit = +this.$el.dataset.limit;
       return limit && n >= limit ? n + '+' : String(n);
-    }
-  };
-};
-
-// Sales | New customers card: one chart per tab. A chart drawn while its tab was hidden is resized when the tab opens.
-window.gbSalesTabs = function () {
-  return {
-    t: 'sales',
-    show: function (name) {
-      this.t = name;
-      var root = this.$el;
-      this.$nextTick(function () {
-        root.querySelectorAll('canvas[data-chart]').forEach(function (c) { if (c.gbChart) c.gbChart.resize(); });
-      });
     }
   };
 };
@@ -93,6 +80,8 @@ document.querySelectorAll('canvas[data-chart]').forEach(function (el) {
   var css = getComputedStyle(document.documentElement);
   var text = css.getPropertyValue('--text-2').trim() || '#575f69';
   var grid = css.getPropertyValue('--border').trim() || '#e3e6ea';
+  var accent = css.getPropertyValue('--accent').trim() || '#1a5a9e';
+  var muted = css.getPropertyValue('--border-strong').trim() || '#8b95a1';
   var bar = css.getPropertyValue('--info-fg').trim() || '#1a5a9e';
   // money values: the prefix and group separator come from Go's money() (data-money-prefix, data-money-sep)
   var isMoney = !!el.dataset.money, prefix = el.dataset.moneyPrefix || '', sep = el.dataset.moneySep || '.';
@@ -109,7 +98,8 @@ document.querySelectorAll('canvas[data-chart]').forEach(function (el) {
       datasets: [{
         label: el.dataset.label,
         data: JSON.parse(el.dataset.values),
-        backgroundColor: bar,
+        // data-last-accent: the newest bar (current month) in the accent colour, the others muted
+        backgroundColor: el.dataset.lastAccent ? JSON.parse(el.dataset.values).map(function (_, i, a) { return i === a.length - 1 ? accent : muted; }) : bar,
         borderRadius: 4
       }]
     },

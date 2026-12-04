@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"net/url"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/frand-kod/gobill/internal/web/core"
@@ -59,6 +60,7 @@ type expiringRow struct {
 	Balance    string // money, shown in the username popover
 	LastSeen   string // last RADIUS session update, "" when the customer never connected
 	WA         string // wa.me link, "" when the phone is missing or too short
+	Initials   string // up to two capitals for the avatar
 	Days       int    // calendar days from today in the app zone: ahead for Expiring, back for Recent (0 = today)
 }
 
@@ -197,6 +199,7 @@ func (s *Handlers) usageRange(ctx context.Context, from, to time.Time, loc *time
 func (s *Handlers) expiringRow(settings map[string]string, customerID int64, username, fullname, phone, plan string, balance, lastSeen, expiresAt int64) expiringRow {
 	x := expiringRow{CustomerID: customerID, Username: username, Fullname: fullname, Phone: phone, Plan: plan, Expires: s.TS(expiresAt),
 		Balance: view.Money(balance)}
+	x.Initials = initials(fullname, username)
 	if lastSeen > 0 {
 		x.LastSeen = s.TS(lastSeen)
 	}
@@ -204,4 +207,17 @@ func (s *Handlers) expiringRow(settings map[string]string, customerID int64, use
 		x.WA = l + "?text=" + url.QueryEscape(s.T("Hello, your internet plan is about to end. Please renew to stay online."))
 	}
 	return x
+}
+
+// initials is the first letters of the first two words of name (the username when name is blank), upper case.
+func initials(name, fallback string) string {
+	w := strings.Fields(name)
+	if len(w) == 0 {
+		w = strings.Fields(fallback)
+	}
+	var out []rune
+	for _, x := range w[:min(len(w), 2)] {
+		out = append(out, []rune(x)[0])
+	}
+	return strings.ToUpper(string(out))
 }

@@ -6,8 +6,8 @@ import (
 	"time"
 )
 
-// The charts show the last 12 months, oldest first, across a year boundary, with the same income rules as the tiles.
-func TestDashboardRolling12Months(t *testing.T) {
+// The charts show the last 6 months, oldest first, across a year boundary, with the same income rules as the tiles.
+func TestDashboardRolling6Months(t *testing.T) {
 	s, _ := newTestApp(t)
 	loc := s.Location()
 	now := time.Date(2026, 2, 10, 12, 0, 0, 0, loc)
@@ -17,7 +17,7 @@ func TestDashboardRolling12Months(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	add("Cash - A", 1000, time.Date(2025, 3, 5, 9, 0, 0, 0, loc)) // oldest month in the window
+	add("Cash - A", 1000, time.Date(2025, 3, 5, 9, 0, 0, 0, loc)) // outside the 6 months
 	add("Cash - A", 2000, time.Date(2025, 12, 31, 23, 0, 0, 0, loc))
 	add("Cash - A", 4000, time.Date(2026, 2, 1, 0, 30, 0, 0, loc))            // current month
 	add("Cash - A", 8000, time.Date(2025, 2, 20, 9, 0, 0, 0, loc))            // 13 months back: outside
@@ -31,16 +31,13 @@ func TestDashboardRolling12Months(t *testing.T) {
 	if json.Unmarshal([]byte(d.Labels), &labels) != nil || json.Unmarshal([]byte(d.Sales), &sales) != nil {
 		t.Fatal("bad json")
 	}
-	if len(labels) != 12 || len(sales) != 12 {
+	if len(labels) != 6 || len(sales) != 6 {
 		t.Fatalf("%d labels, %d sales", len(labels), len(sales))
 	}
-	if labels[0][len(labels[0])-2:] != "25" || labels[11][len(labels[11])-2:] != "26" {
+	if labels[0][len(labels[0])-2:] != "25" || labels[5][len(labels[5])-2:] != "26" {
 		t.Fatalf("labels %v", labels)
 	}
-	if sales[0] != 1000 || sales[9] != 2000 || sales[11] != 4000 {
+	if sales[3] != 2000 || sales[5] != 4000 || sales[0] != 0 {
 		t.Fatalf("sales %v", sales)
-	}
-	if d.SalesTotal != 7000 { // the 12 month line under the Sales tab
-		t.Fatalf("sales total %d, want 7000", d.SalesTotal)
 	}
 }
