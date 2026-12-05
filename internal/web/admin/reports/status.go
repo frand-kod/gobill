@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"path/filepath"
 	"runtime"
+	"sort"
 	"strings"
 	"time"
 
@@ -40,22 +41,24 @@ type statusData struct {
 	DaysToFull float64 `json:"days_to_full"`      // -1 when unknown or not growing
 	HistDays   int     `json:"history_days"`
 
-	Accepted24h   float64      `json:"radius_accepted_24h"`
-	Rejected24h   float64      `json:"radius_rejected_24h"`
-	AvgMs         float64      `json:"radius_avg_ms"` // since start
-	Open          int64        `json:"radius_open_sessions"`
-	RouterPending int64        `json:"router_removals_pending"` // failed router removals the retry job still owes
-	NAS           []nasRow     `json:"nas"`
-	Jobs          []jobRow     `json:"jobs"`
-	Notify        []notifyRow  `json:"notifications"`
-	PayOK         float64      `json:"payment_callbacks_ok"`
-	PayFailed     float64      `json:"payment_callbacks_failed"`
-	PayUnknown    float64      `json:"payment_callbacks_unknown_paid"`
-	PayLast       string       `json:"payment_last_callback"`
-	Sec           secRow       `json:"security"`
-	Backup        backupRow    `json:"backup"`
-	Levels        statusLevels `json:"levels"`
-	JobsFailing   int          `json:"-"` // jobs with a failure in a row, for the summary row
+	Accepted24h   float64         `json:"radius_accepted_24h"`
+	Rejected24h   float64         `json:"radius_rejected_24h"`
+	AvgMs         float64         `json:"radius_avg_ms"` // since start
+	Open          int64           `json:"radius_open_sessions"`
+	RouterPending int64           `json:"router_removals_pending"` // failed router removals the retry job still owes
+	NAS           []nasRow        `json:"nas"`
+	Jobs          []jobRow        `json:"jobs"`
+	Notify        []notifyRow     `json:"notifications"`
+	PayOK         float64         `json:"payment_callbacks_ok"`
+	PayFailed     float64         `json:"payment_callbacks_failed"`
+	PayUnknown    float64         `json:"payment_callbacks_unknown_paid"`
+	PayLast       string          `json:"payment_last_callback"`
+	Sec           secRow          `json:"security"`
+	Backup        backupRow       `json:"backup"`
+	Levels        statusLevels    `json:"levels"`
+	JobsFailing   int             `json:"-"` // jobs with a failure in a row, for the summary row
+	Tiles         []statusSection `json:"-"` // summary tiles, worst level first
+	Cards         []statusSection `json:"-"` // detail cards, worst level first
 
 	RadiusAcc spark `json:"-"`
 	RadiusRej spark `json:"-"`
@@ -247,6 +250,7 @@ func (s *Handlers) statusData(r *http.Request) (statusData, error) {
 		d.Backup.at = t
 	}
 	d.Levels = levelsOf(d, now)
+	d.Tiles, d.Cards = sectionOrder(d.Levels)
 	return d, nil
 }
 
@@ -319,6 +323,48 @@ func (l statusLevel) Dot() string {
 		return "bg-warn-fg"
 	}
 	return "bg-ok-fg"
+}
+
+// statusSection is one tile or card of the status page: its anchor id and its level.
+type statusSection struct {
+	ID    string
+	Level statusLevel
+}
+
+// rank orders levels for the page: bad 0, warn 1, ok 2.
+func (l statusLevel) rank() int {
+	switch l {
+	case levelBad:
+		return 0
+	case levelWarn:
+		return 1
+	}
+	return 2
+}
+
+// sortByLevel puts bad sections first, then warn, then ok. The sort is stable, so sections of one
+// level keep their order.
+func sortByLevel(s []statusSection) []statusSection {
+	sort.SliceStable(s, func(i, j int) bool { return s[i].Level.rank() < s[j].Level.rank() })
+	return s
+}
+
+// worse returns the more serious of two levels.
+func worse(a, b statusLevel) statusLevel {
+	if a.rank() <= b.rank() {
+		return a
+	}
+	return b
+}
+
+// sectionOrder sorts the summary tiles (one per level) and the detail cards. A card holding two
+// sections (Application with Storage, Payments with Backup) takes the worse of the two.
+func sectionOrder(l statusLevels) (tiles, cards []statusSection) {
+	tiles = sortByLevel([]statusSection{{"st-app", l.App}, {"st-storage", l.Storage}, {"st-radius", l.Radius},
+		{"st-jobs", l.Jobs}, {"st-notify", l.Notify}, {"st-pay", l.Pay}, {"st-sec", l.Sec}, {"st-backup", l.Backup}})
+	cards = sortByLevel([]statusSection{{"st-radius", l.Radius}, {"st-jobs", l.Jobs}, {"st-notify", l.Notify},
+		{"st-sec", l.Sec}, {"st-app", worse(l.App, l.Storage)}, {"st-pay", worse(l.Pay, l.Backup)}})
+	return tiles, cards
 }
 
 // statusLevels has one level per section, in the order of the summary row.
