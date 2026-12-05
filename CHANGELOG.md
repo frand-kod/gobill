@@ -8,6 +8,20 @@ Versions 0.x mean pre-1.0: breaking changes may happen in minor versions.
 
 ## [Unreleased]
 
+## [0.3.9] - 2026-12-05
+
+### Changed
+
+- **Dashboard.** Four large cards: income now against the same span of the last period, active customers, online with throughput, and routers. The server time shows under the title. The customer list has roomier rows. Sales show 6 months with the current month marked. The activity log starts collapsed.
+- **Online sessions.** Each session is a two-line row with its speed against the plan limit. A badge marks logins with several sessions. Chips filter by NAS, Hotspot, PPPoE and stale. The list is sorted by speed. A button pauses the refresh.
+- **Usage charts.** 7 days show bars split into download and upload. 30 days show a line chart of both. Daily averages are compared with the previous window.
+- **System status.** Cards use the dashboard style. Cards with a problem come first. Every counter says its time window.
+- Cards have 8 px corners and controls 6 px. Heights follow the density setting.
+
+### Fixed
+
+- The dashboard Active and Expired numbers count customers. Expired counted old subscription rows, so it could be higher than the number of customers.
+
 ## [0.3.8] - 2026-11-13
 
 ### Changed

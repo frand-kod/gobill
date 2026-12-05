@@ -1,6 +1,7 @@
 package reports
 
 import (
+	"strings"
 	"testing"
 	"time"
 )
@@ -30,5 +31,17 @@ func TestStatusLevels(t *testing.T) {
 	pending.Jobs = []jobRow{{Name: expiryJob, at: now.Add(-16 * time.Minute)}}
 	if got := levelsOf(pending, now).Jobs; got != levelBad {
 		t.Fatalf("pending removals must not lower a red jobs level: got %q", got)
+	}
+}
+
+// Sections sort bad, then warn, then ok, and keep their order within a level.
+func TestSectionOrderByLevel(t *testing.T) {
+	in := []statusSection{{"a", levelOK}, {"b", levelBad}, {"c", levelWarn}, {"d", levelBad}, {"e", levelOK}, {"f", levelWarn}}
+	var got []string
+	for _, s := range sortByLevel(in) {
+		got = append(got, s.ID)
+	}
+	if want := "b,d,c,f,a,e"; strings.Join(got, ",") != want {
+		t.Fatalf("order %s, want %s", strings.Join(got, ","), want)
 	}
 }

@@ -45,6 +45,7 @@ Detail dan alasan: [keputusan-stack.md](keputusan-stack.md).
 | [arsitektur-awal.md](arsitektur-awal.md) | Struktur aplikasi baru, interface, schema, aturan khusus STB |
 | [roadmap.md](roadmap.md) | Fase kerja dan kriteria selesai |
 | [modularisasi.md](modularisasi.md) | Rencana pemecahan modul, menuju server API dan pemisahan BE/FE |
+| [lepas-phpnuxbill.md](lepas-phpnuxbill.md) | Catatan: sisa struktur PHPNuxBill yang bisa dilepas |
 
 ## Keputusan terbuka
 
