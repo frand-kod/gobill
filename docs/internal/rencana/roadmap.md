@@ -108,8 +108,66 @@ Selesai jika:
 | PostgreSQL | Tunda | SQLite cukup. Lihat ADR |
 | Windows / shared hosting | Tidak didukung | Non-goal |
 
+## Menuju v1.0.0
+
+- **Tanggal:** 2026-11-14
+- **Prinsip:** v1.0.0 adalah janji kompatibilitas. Sesudahnya, perubahan yang memutus skema, nama pengaturan, atau kontrak API hanya boleh di v2. Jadi semua perubahan seperti itu selesai sebelum v1.0.0.
+
+Tiap versi minor punya satu tema. Perbaikan di antaranya keluar sebagai patch (`0.x.y`). Tiap minor dipakai di STB beberapa hari sebelum minor berikutnya dimulai. Perubahan uang dan tanggal butuh rencana dan test migrasi sendiri.
+
+| Versi | Tema | Isi |
+|---|---|---|
+| v0.4.0 | WA stabil | Tampilan balasan WA (tebal, format Rupiah, baris kosong). Bot dipakai sehari-hari tanpa masalah. |
+| v0.5.0 | Lepas struktur PHP | Pengaturan bertipe dan nama key baru, kunci terjemahan pendek, template notifikasi `text/template`, hapus `/radius.php`. Lihat [lepas-phpnuxbill.md](lepas-phpnuxbill.md) poin 1, 3, 4, 6. |
+| v0.6.0 | Uang dan tanggal | Saldo sebagai ledger, model masa aktif baru, tabel invoice pascabayar, bukti bayar PDF. Backlog kuota: #45, #46, #47. |
+| v0.7.0 | Operasional | Tiket gangguan, penagihan bertahap (pengingat, isolir, putus), laporan keuangan (#40), FUP (#27), retensi log (#48), admin di HP (#37). |
+| v0.8.0 | API dan kanal | API v1 tulis, OpenAPI dibekukan. Telegram dua arah. WhatsApp Business API resmi sebagai opsi. |
+| v0.9.0 | Kandidat rilis | MCP dan asisten admin (beta, mati bawaan). Lalu pembekuan fitur: hanya perbaikan. |
+| v1.0.0 | Stabil | Semua kriteria di bawah terpenuhi. |
+
+### Kanal pesan
+
+| Kanal | Untuk | Catatan |
+|---|---|---|
+| GOWA | Pelanggan, biaya nol | Akun tidak resmi, ada risiko blokir. Prefix `#`, jeda, dan status mengetik menekan risiko itu. |
+| Telegram | Admin dan teknisi | API resmi dan gratis, tanpa risiko blokir. Tombol inline untuk menu dan konfirmasi. Pengirim dikenali lewat "Bagikan kontak" atau kode dari portal, lalu `chat_id` disimpan. Kanal pertama untuk asisten LLM. |
+| WhatsApp Business API | Operator dengan banyak pelanggan | Resmi dan berbayar lewat penyedia. Opsi, bukan bawaan. |
+
+Ketiganya memakai layanan `chat` yang sama: tool, peran, dan konfirmasi tidak berubah per kanal.
+
+### Asisten LLM
+
+- LLM hanya memilih tool. Ia tidak menyentuh database langsung. Batas peran ditegakkan oleh tool.
+- Perintah yang mengubah data tetap butuh konfirmasi, dan LLM tidak bisa melewatinya.
+- Data pelanggan dikirim ke penyedia LLM. Fitur mati bawaan, dan hal ini disebut terang di pengaturan.
+- Admin dulu, lewat MCP dan Telegram. Pelanggan menyusul setelah biaya dan batas per pelanggan jelas.
+- Mode perintah `#` tetap ada sebagai jalur murah dan pasti.
+
+### Keputusan UI
+
+- **Tanggal:** 2026-12-05
+- UI bawaan tetap memakai template Go, Tailwind, dan htmx. Tidak ada frontend terpisah.
+- Aplikasi lain, misalnya aplikasi HP, dibuat di proyek lain di atas API v1.
+- Ukuran UI bawaan: status langsung terlihat, tugas harian sedikit klik, nyaman di HP.
+- Kartu memakai radius 8 px dan kontrol 6 px. Tinggi mengikuti variabel density.
+- Grafik mengikuti bentuk datanya. Deret waktu panjang memakai line. Perbandingan dan titik sedikit memakai bar. Satu nilai terhadap batas memakai progress bar.
+- Tidak ada strip "Perlu perhatian" di dashboard. Masalah ditandai di kartunya sendiri.
+- Limit kecepatan hotspot berlaku per perangkat. Opsi bagi rata lewat CoA baru dibuat jika ada permintaan.
+
+### Kriteria v1.0.0
+
+- Semua isi v0.5.0 sampai v0.8.0 selesai.
+- Impor data PHPNuxBill sungguhan tanpa selisih jumlah pelanggan aktif dan tanggal kedaluwarsa.
+- Instalasi bersih di STB mengikuti panduan selesai dalam kurang dari 15 menit.
+- Latihan restore dari backup harian dan dari salinan rclone berhasil.
+- Update langsung dari v0.4 ke v1.0 berhasil, begitu juga rollback.
+- Benchmark accounting di perangkat ARM tercatat (#12).
+- Audit keamanan ulang setelah API tulis dan kanal pesan selesai.
+- Private vulnerability reporting di GitHub aktif.
+
 ## Lihat juga
 
 - [README](README.md)
 - [audit-legacy](audit-legacy.md)
 - [arsitektur-awal](arsitektur-awal.md)
+- [lepas-phpnuxbill](lepas-phpnuxbill.md)
